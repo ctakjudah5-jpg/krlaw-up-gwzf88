@@ -35,12 +35,34 @@ def show(title, body, error=True):
         print(title, "\n", body)
 
 
+def _app_process_count():
+    """Number of running Claude DESKTOP-APP processes, or None if unknown.
+    Only the desktop app rewrites claude_desktop_config.json on exit. The
+    Claude Code engine is also named claude.exe (it lives in a ...\\claude-code\\
+    folder) and may linger after the window is closed; it never touches that
+    file, so it must not block the install (2026-12-22: students who had fully
+    closed the app were still told "Claude is running")."""
+    try:
+        cmd = ("(Get-Process -Name claude -ErrorAction SilentlyContinue | "
+               "Where-Object { $_.Path -notmatch 'claude-code' } | "
+               "Measure-Object).Count")
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive",
+                              "-Command", cmd],
+                             capture_output=True, timeout=30).stdout
+        return int((out or b"").strip() or b"0")
+    except Exception:
+        return None
+
+
 def claude_running():
-    """True while any Claude process is alive (app or Claude Code).
-    Compared as bytes on purpose: with Claude fully closed, Korean Windows
-    prints a CP949 notice ("정보: …"), and Python 3.15 (UTF-8 by default)
-    failed to decode it — a harmless but alarming UnicodeDecodeError on the
-    console (2026-11-14). The process name itself is plain ASCII."""
+    """True while the Claude desktop app is alive.
+    Falls back to a plain tasklist name check if the process paths cannot be
+    read. Compared as bytes on purpose: with Claude fully closed, Korean
+    Windows prints a CP949 notice ("정보: …"), and Python 3.15 (UTF-8 by
+    default) failed to decode it (2026-11-14). The name itself is ASCII."""
+    n = _app_process_count()
+    if n is not None:
+        return n > 0
     try:
         out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Claude.exe", "/NH"],
                              capture_output=True, timeout=15).stdout
@@ -131,7 +153,8 @@ def main():
     if claude_running():
         show("Claude 앱이 아직 켜져 있습니다",
              "작업 관리자(Ctrl+Shift+Esc)에서 Claude 를 모두 끝내기 한 뒤\n"
-             "이 프로그램을 다시 실행해 주세요.\n\n"
+             "(앱 창을 닫아도 시계 옆 ^ 안이나 '백그라운드 프로세스'에\n"
+             "남아 있을 수 있습니다) 이 프로그램을 다시 실행해 주세요.\n\n"
              "앱이 켜진 채로 설정을 고치면, 앱이 자기 설정을 다시 쓰면서\n"
              "방금 넣은 항목을 지워 버립니다.")
         return 1
